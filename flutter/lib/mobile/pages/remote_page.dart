@@ -107,12 +107,21 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   StreamSubscription<dynamic>? _mouseStream;
   String _mouseStatus = 'off';
+  int _mouseDevices = 0;
+  int _mouseMoves = 0;
+  int _mouseButtons = 0;
+  int _mouseScrolls = 0;
+  int _mouseHandled = 0;
+  String? _mouseBlock;
+
   late final _mouse = NativeMouseEvents(
     move: (dx, dy) {
+      _mouseHandled++;
       // Reuse mobile cursor tracking, including zoom, panning and screen bounds.
       gFFI.cursorModel.updatePan(Offset(dx, dy), Offset.zero, false);
     },
     button: (name, down) {
+      _mouseHandled++;
       final button = name == 'middle'
           ? MouseButtons.wheel
           : name == 'right'
@@ -120,7 +129,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               : MouseButtons.left;
       unawaited(inputModel.sendMouse(down ? 'down' : 'up', button));
     },
-    scroll: (steps) => unawaited(inputModel.scroll(steps)),
+    scroll: (steps) {
+      _mouseHandled++;
+      unawaited(inputModel.scroll(steps));
+    },
   );
 
   void _stopNativeMouse() {
@@ -130,6 +142,22 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _mouseStatus = 'off';
   }
 
+  String? _mouseBlockedBy() {
+    if (_mouseStatus != 'connected') return _mouseStatus;
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return 'background';
+    }
+    if (ModalRoute.of(context)?.isCurrent != true) return 'menu or dialog';
+    if (gFFI.closed || !gFFI.ffiModel.pi.isSet.value) return 'session';
+    if (gFFI.ffiModel.waitForFirstImage.value || gFFI.ffiModel.rect == null) {
+      return 'waiting for display';
+    }
+    if (!inputModel.keyboardPerm || inputModel.isViewOnly) return 'view only';
+    if (inputModel.isViewCamera) return 'camera';
+    if (inputModel.relativeMouseMode.value) return 'relative mode';
+    return null;
+  }
+
   void _toggleNativeMouse() {
     if (!mounted) return;
     if (_mouseStream != null) {
@@ -137,6 +165,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       return;
     }
     const channel = EventChannel('org.rustdesk.rustdesk/native_mouse');
+    _mouseDevices = _mouseMoves = _mouseButtons = _mouseScrolls = _mouseHandled = 0;
+    _mouseBlock = null;
     setState(() => _mouseStatus = 'waiting');
     _mouseStream = channel.receiveBroadcastStream().listen((event) {
       if (!mounted || _mouseStream == null || event is! List || event.isEmpty) {
@@ -144,20 +174,17 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       }
       if (event.first == 'status') {
         _mouse.release();
-        setState(() => _mouseStatus = event[1] as String);
+        setState(() {
+          _mouseStatus = event[1] as String;
+          _mouseDevices = event.length > 2 ? event[2] as int : 0;
+        });
         return;
       }
-      if (_mouseStatus != 'connected' ||
-          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
-          ModalRoute.of(context)?.isCurrent != true ||
-          gFFI.closed ||
-          !gFFI.ffiModel.pi.isSet.value ||
-          gFFI.ffiModel.waitForFirstImage.value ||
-          gFFI.ffiModel.rect == null ||
-          !inputModel.keyboardPerm ||
-          inputModel.isViewOnly ||
-          inputModel.isViewCamera ||
-          inputModel.relativeMouseMode.value) {
+      if (event.first == 'move') _mouseMoves++;
+      if (event.first == 'button') _mouseButtons++;
+      if (event.first == 'scroll') _mouseScrolls++;
+      _mouseBlock = _mouseBlockedBy();
+      if (_mouseBlock != null) {
         _mouse.release();
         return;
       }
@@ -931,6 +958,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final menus = toolbarControls(context, id, gFFI);
 
     final List<PopupMenuEntry<int>> more = [
+      if (isIOS && _mouseStream != null)
+        PopupMenuItem<int>(
+          enabled: false,
+          child: Text('Devices: $_mouseDevices · Moves: $_mouseMoves\n'
+              'Buttons: $_mouseButtons · Scroll: $_mouseScrolls\n'
+              'Handled: $_mouseHandled'
+              '${_mouseBlock == null ? "" : " · Blocked: $_mouseBlock"}'),
+        ),
       ...mobileActionMenus
           .asMap()
           .entries

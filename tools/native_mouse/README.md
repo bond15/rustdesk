@@ -40,7 +40,11 @@ per session. Disable it from the same menu.
 Motion goes through the existing mobile cursor pan logic, which converts
 deltas into desktop coordinates and keeps the local cursor painting path.
 This is intentionally independent of the game's relative pointer lock.
-The control uses the first recognized mouse. Only vertical scrolling is
+The client listens to each mouse and keeps a drag with the device that
+started it. After moving and clicking with the menu closed, reopen the
+menu to check input counts. “Handled” counts calls into RustDesk’s local
+input model, including synthetic releases. It cannot confirm delivery
+to the remote host. Only vertical scrolling is
 forwarded. Test direction, button release after backgrounding and dragging
 at each display size. No desktop changes are required by this patch.
 
@@ -53,7 +57,7 @@ dart tools/native_mouse/events_test.dart
 bash tools/native_mouse/test-probe.sh  # Mac with Xcode + XcodeGen
 ```
 
-The script creates a disposable iPhone simulator, checks the SwiftUI view
+The script creates a disposable iPhone Duo simulator (Xcode 27.1+), checks the SwiftUI view
 appears, compiles for an unsigned physical device and removes the simulator.
 These checks cannot validate a particular Bluetooth device.
 

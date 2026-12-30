@@ -21,14 +21,14 @@ devices = json.load(open(sys.argv[1]))["devices"]
 for runtime, items in sorted(devices.items(), reverse=True):
     if ".iOS-" in runtime:
         for device in items:
-            if device["name"].startswith("iPhone") and device.get("deviceTypeIdentifier"):
+            if "iPhone Duo" in device["name"] and device.get("deviceTypeIdentifier"):
                 print(device["deviceTypeIdentifier"], runtime)
                 sys.exit(0)
-sys.exit("No available iPhone simulator. Install an iOS runtime in Xcode.")
+sys.exit("No available iPhone Duo simulator. Check the Xcode 27.1+ runtime.")
 PY
 read -r model runtime < "$work/target"
 device="$(xcrun simctl create "MouseProbe-$$" "$model" "$runtime")"
-echo "$model / $runtime"
+echo "iPhone Duo: $model / $runtime"
 args=(-project MouseProbe.xcodeproj -scheme MouseProbe -configuration Debug -derivedDataPath "$work/Derived")
 xcodebuild "${args[@]}" -destination "platform=iOS Simulator,id=$device" build
 xcrun simctl boot "$device"

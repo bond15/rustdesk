@@ -33,5 +33,22 @@ void main() {
   input.accept(['scroll', 0, 0.75]);
   input.accept(['scroll', 0, -2.0]);
   check('wheel 1, wheel -1');
+  // A second mouse can drive the session but cannot hijack a drag.
+  input.speed = 1;
+  input.accept(['move', 4, 5, 1]);
+  input.accept(['button', 'left', true, 1]);
+  input.accept(['move', 80, 90, 0]);
+  input.accept(['button', 'left', false, 0]);
+  input.accept(['move', 2, 3, 1]);
+  input.accept(['button', 'left', false, 1]);
+  input.accept(['move', 6, 7, 0]);
+  check('move 4.0 -5.0, left true, move 2.0 -3.0, left false, move 6.0 -7.0');
+
+  input.accept(['scroll', 0, 0.75, 0]);
+  input.accept(['scroll', 0, 0.75, 1]);
+  input.accept(['button', 'right', true, 1]);
+  input.release();
+  input.accept(['move', 1, 1, 0]);
+  check('right true, right false, move 1.0 -1.0');
   print('Native mouse event tests passed.');
 }

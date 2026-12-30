@@ -1,10 +1,9 @@
 import GameController
 import UIKit
 
-// Shared by the Runner and the standalone hardware probe. Listen to one device
-// at a time so a second mouse cannot release another device's drag.
+// Shared by the Runner and the standalone hardware probe.
 final class NativeMouse {
-  private var input: GCMouseInput?
+  private var inputs: [GCMouseInput] = []
   private var output: (([Any]) -> Void)?
   private var observation = 0
 
@@ -30,12 +29,14 @@ final class NativeMouse {
 
   @objc private func suspend() {
     observation += 1
-    input?.mouseMovedHandler = nil
-    input?.leftButton.pressedChangedHandler = nil
-    input?.rightButton?.pressedChangedHandler = nil
-    input?.middleButton?.pressedChangedHandler = nil
-    input?.scroll.valueChangedHandler = nil
-    input = nil
+    for input in inputs {
+      input.mouseMovedHandler = nil
+      input.leftButton.pressedChangedHandler = nil
+      input.rightButton?.pressedChangedHandler = nil
+      input.middleButton?.pressedChangedHandler = nil
+      input.scroll.valueChangedHandler = nil
+    }
+    inputs.removeAll()
     output?(["status", "waiting"])
   }
 
@@ -46,14 +47,22 @@ final class NativeMouse {
       output?(["status", "assistive"])
       return
     }
-    guard let device = GCMouse.mice().compactMap({ $0.mouseInput }).first else { return }
-    input = device
+    // The first enumerated mouse need not be the one generating events.
+    inputs = GCMouse.mice().compactMap { $0.mouseInput }
+    guard !inputs.isEmpty else { return }
+    for (index, device) in inputs.enumerated() {
+      listen(device, index: index)
+    }
+    output?(["status", "connected", inputs.count])
+  }
+
+  private func listen(_ device: GCMouseInput, index: Int) {
     let token = observation
     // Drop callbacks still queued from a detached device or a previous session.
     let send: ([Any]) -> Void = { [weak self] event in
       DispatchQueue.main.async {
         guard let self = self, token == self.observation else { return }
-        self.output?(event)
+        self.output?(event + [index])
       }
     }
     device.mouseMovedHandler = { _, dx, dy in
@@ -70,7 +79,6 @@ final class NativeMouse {
     device.scroll.valueChangedHandler = { _, x, y in
       send(["scroll", Double(x), Double(y)])
     }
-    output?(["status", "connected"])
   }
 
   deinit { stop() }

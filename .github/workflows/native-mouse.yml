@@ -17,7 +17,7 @@ concurrency:
 jobs:
   probe:
     if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse'
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - name: Install XcodeGen
         run: command -v xcodegen || brew install xcodegen
-      - name: Compile and launch the probe on a disposable iPhone simulator
+      - name: Compile and launch the probe on a disposable iPhone Duo simulator
         run: bash tools/native_mouse/test-probe.sh
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
@@ -45,7 +45,7 @@ jobs:
   rustdesk:
     if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse' && (github.event_name == 'push' || inputs.full_build)
     needs: bridge
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -83,13 +83,18 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           flutter build ios --release --no-codesign
-          test -d build/ios/iphoneos/Runner.app
+          app=build/ios/iphoneos/Runner.app
+          test -s "$app/Runner"
+          sdk=$(plutil -extract DTSDKName raw "$app/Info.plist")
+          echo "Runner SDK $sdk"
+          case "$sdk" in iphoneos27.[1-9]*) ;; *) exit 1 ;; esac
       - name: Package unsigned device app
         working-directory: flutter/build/ios/iphoneos
         run: |
           mkdir -p Payload
           ditto Runner.app Payload/Runner.app
           ditto -c -k --keepParent Payload "$RUNNER_TEMP/RustDesk-unsigned.ipa"
+          unzip -tq "$RUNNER_TEMP/RustDesk-unsigned.ipa"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: RustDesk-unsigned-${{ github.sha }}
