@@ -1,0 +1,22 @@
+name: MouseProbe
+options:
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  MouseProbe:
+    type: application
+    platform: iOS
+    sources:
+      - Probe.swift
+      - ../../flutter/ios/Runner/NativeMouse.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.NativeMouseProbe
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "1.0"
+    scheme: {}
