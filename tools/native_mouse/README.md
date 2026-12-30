@@ -57,7 +57,7 @@ The script creates a disposable iPhone simulator, checks the SwiftUI view
 appears, compiles for an unsigned physical device and removes the simulator.
 These checks cannot validate a particular Bluetooth device.
 
-In this fork, choose **Actions → Native iOS mouse checks → Run workflow**
+Each push to native-ios-mouse in this public fork runs the checks and full unsigned device build. Successful full builds retain an unsigned IPA in Actions for three days. To run manually, choose **Actions → Native iOS mouse checks → Run workflow**
 and select **native-ios-mouse**. The default checks the probe and Dart events.
 Select the optional full build for an unsigned RustDesk device compile using
 the fork's bridge workflow and pinned Flutter/Rust dependencies. No signing

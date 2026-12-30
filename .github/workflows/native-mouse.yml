@@ -1,5 +1,7 @@
 name: Native iOS mouse checks
 on:
+  push:
+    branches: [native-ios-mouse]
   workflow_dispatch:
     inputs:
       full_build:
@@ -34,14 +36,14 @@ jobs:
         run: dart tools/native_mouse/events_test.dart
 
   bridge:
-    if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse' && inputs.full_build
+    if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse' && (github.event_name == 'push' || inputs.full_build)
     needs: probe
     uses: ./.github/workflows/bridge.yml
     with:
       use-cache: false
 
   rustdesk:
-    if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse' && inputs.full_build
+    if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse' && (github.event_name == 'push' || inputs.full_build)
     needs: bridge
     runs-on: macos-15
     timeout-minutes: 150
@@ -82,3 +84,16 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter build ios --release --no-codesign
           test -d build/ios/iphoneos/Runner.app
+      - name: Package unsigned device app
+        working-directory: flutter/build/ios/iphoneos
+        run: |
+          mkdir -p Payload
+          ditto Runner.app Payload/Runner.app
+          ditto -c -k --keepParent Payload "$RUNNER_TEMP/RustDesk-unsigned.ipa"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: RustDesk-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/RustDesk-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
