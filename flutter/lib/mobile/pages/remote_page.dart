@@ -23,6 +23,7 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
+import '../native_mouse.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 
@@ -103,6 +104,69 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   final FocusNode _mobileFocusNode = FocusNode();
   final FocusNode _physicalFocusNode = FocusNode();
   var _showEdit = false; // use soft keyboard
+
+  StreamSubscription<dynamic>? _mouseStream;
+  String _mouseStatus = 'off';
+  late final _mouse = NativeMouseEvents(
+    move: (dx, dy) {
+      // Reuse mobile cursor tracking, including zoom, panning and screen bounds.
+      gFFI.cursorModel.updatePan(Offset(dx, dy), Offset.zero, false);
+    },
+    button: (name, down) {
+      final button = name == 'middle'
+          ? MouseButtons.wheel
+          : name == 'right'
+              ? MouseButtons.right
+              : MouseButtons.left;
+      unawaited(inputModel.sendMouse(down ? 'down' : 'up', button));
+    },
+    scroll: (steps) => unawaited(inputModel.scroll(steps)),
+  );
+
+  void _stopNativeMouse() {
+    _mouse.release();
+    unawaited(_mouseStream?.cancel());
+    _mouseStream = null;
+    _mouseStatus = 'off';
+  }
+
+  void _toggleNativeMouse() {
+    if (!mounted) return;
+    if (_mouseStream != null) {
+      setState(_stopNativeMouse);
+      return;
+    }
+    const channel = EventChannel('org.rustdesk.rustdesk/native_mouse');
+    setState(() => _mouseStatus = 'waiting');
+    _mouseStream = channel.receiveBroadcastStream().listen((event) {
+      if (!mounted || _mouseStream == null || event is! List || event.isEmpty) {
+        return;
+      }
+      if (event.first == 'status') {
+        _mouse.release();
+        setState(() => _mouseStatus = event[1] as String);
+        return;
+      }
+      if (_mouseStatus != 'connected' ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          ModalRoute.of(context)?.isCurrent != true ||
+          gFFI.closed ||
+          !gFFI.ffiModel.pi.isSet.value ||
+          gFFI.ffiModel.waitForFirstImage.value ||
+          gFFI.ffiModel.rect == null ||
+          !inputModel.keyboardPerm ||
+          inputModel.isViewOnly ||
+          inputModel.isViewCamera ||
+          inputModel.relativeMouseMode.value) {
+        _mouse.release();
+        return;
+      }
+      _mouse.accept(event);
+    }, onError: (Object error) {
+      debugPrint('Native mouse unavailable: $error');
+      if (mounted) setState(_stopNativeMouse);
+    });
+  }
 
   Worker? _waylandKeyboardGateWorker;
   bool _waylandKeyboardGateInitialized = false;
@@ -186,6 +250,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   @override
   Future<void> dispose() async {
+    if (_mouseStream != null) _stopNativeMouse();
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
@@ -227,6 +292,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
+    } else if (_mouseStream != null) {
+      _mouse.release();
     }
   }
 
@@ -589,17 +656,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   Widget getRawPointerAndKeyBody(Widget child) {
     final ffiModel = Provider.of<FfiModel>(context);
+    final body = gFFI.ffiModel.pi.isSet.isTrue
+        ? RawKeyFocusScope(
+            focusNode: _physicalFocusNode, inputModel: inputModel, child: child)
+        : child;
+    // Do not forward a second copy of the same physical click from UIKit.
+    if (_mouseStatus == 'connected' && !inputModel.relativeMouseMode.value) {
+      return body;
+    }
     return RawPointerMouseRegion(
       cursor: ffiModel.keyboard ? SystemMouseCursors.none : MouseCursor.defer,
       inputModel: inputModel,
-      // Disable RawKeyFocusScope before the connecting is established.
-      // The "Delete" key on the soft keyboard may be grabbed when inputting the password dialog.
-      child: gFFI.ffiModel.pi.isSet.isTrue
-          ? RawKeyFocusScope(
-              focusNode: _physicalFocusNode,
-              inputModel: inputModel,
-              child: child)
-          : child,
+      child: body,
     );
   }
 
@@ -840,7 +908,26 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final size = MediaQuery.of(context).size;
     final x = 120.0;
     final y = size.height;
-    final mobileActionMenus = _getMobileActionMenus();
+    final mobileActionMenus = [
+      if (isIOS && !isWeb && !inputModel.isViewCamera &&
+          (_mouseStream != null ||
+              (inputModel.keyboardPerm && !inputModel.isViewOnly &&
+                  !inputModel.relativeMouseMode.value)))
+        TTextMenu(
+          child: Text(_mouseStatus == 'off'
+              ? 'Enable native mouse'
+              : 'Disable native mouse ($_mouseStatus)'),
+          onPressed: _toggleNativeMouse,
+        ),
+      if (isIOS && _mouseStream != null)
+        TTextMenu(
+          child: Text('Mouse speed: ${_mouse.speed}×'),
+          onPressed: () {
+            _mouse.speed = _mouse.speed >= 2 ? 0.5 : _mouse.speed * 2;
+          },
+        ),
+      ..._getMobileActionMenus(),
+    ];
     final menus = toolbarControls(context, id, gFFI);
 
     final List<PopupMenuEntry<int>> more = [
