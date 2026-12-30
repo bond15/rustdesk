@@ -1,0 +1,84 @@
+name: Native iOS mouse checks
+on:
+  workflow_dispatch:
+    inputs:
+      full_build:
+        description: Also compile the unsigned RustDesk iOS app
+        type: boolean
+        required: false
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: native-mouse-checks
+  cancel-in-progress: true
+jobs:
+  probe:
+    if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse'
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Compile and launch the probe on a disposable iPhone simulator
+        run: bash tools/native_mouse/test-probe.sh
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: false
+      - name: Check motion, dragging, release and scroll
+        run: dart tools/native_mouse/events_test.dart
+
+  bridge:
+    if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse' && inputs.full_build
+    needs: probe
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: false
+
+  rustdesk:
+    if: github.repository == 'bond15/rustdesk' && github.event.repository.private == false && github.ref == 'refs/heads/native-ios-mouse' && inputs.full_build
+    needs: bridge
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - run: brew install nasm yasm
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+          cache: false
+      - name: Apply the fork's pinned Flutter patch
+        run: |
+          cd "$(dirname "$(dirname "$(command -v flutter)")")"
+          git apply "$GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+      - uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2
+        with:
+          vcpkgGitCommitId: '9e593bb18ea69cc5095e012465dcd675a822ed0d'
+          doNotCache: true
+      - name: Install ARM64 iPhone dependencies
+        run: '"$VCPKG_ROOT/vcpkg" install --triplet arm64-ios --x-install-root="$VCPKG_ROOT/installed"'
+      - uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: '1.75'
+          targets: aarch64-apple-ios
+          components: rustfmt
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: bridge-artifact
+          path: ./
+      - run: cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
+      - name: Build for iPhone without credentials
+        working-directory: flutter
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build ios --release --no-codesign
+          test -d build/ios/iphoneos/Runner.app
